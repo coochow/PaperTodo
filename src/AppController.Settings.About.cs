@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
 using System.Reflection;
 using System.Threading;
@@ -392,13 +393,38 @@ public sealed partial class AppController
         }
         else
         {
-            // Custom patch (dev branch): the swap is done; tell the user before the restart
-            // takes the window away.
+            // Custom patch (dev branch): the independent updater has been launched and is
+            // waiting for THIS process to exit; leave a visible status line, then exit via
+            // the fast-upgrading path so the updater's PID wait ends immediately.
             SetAboutUpdateStatus(SettingsSidebarLocalized(
-                "升级完成，正在重启…",
-                "Update applied. Restarting…",
-                "アップデートを適用しました。再起動します…",
-                "업데이트 적용 완료. 재시작 중…"));
+                "升级已就绪，正在切换到新版本…",
+                "Update ready. Switching to the new version…",
+                "アップデートの準備ができました。新しいバージョンへ切り替えます…",
+                "업데이트 준비 완료. 새 버전으로 전환 중…"));
+            await Task.Delay(400);
+            MarkUpgradingForHandoff();
+            Application.Current.Dispatcher.BeginInvoke(() => Current.Exit());
+        }
+    }
+
+    // Custom patch (dev branch): fast-exit flag for the updater handoff. Exit() is the
+    // controller's real-close path; it commits pending edits and saves state before the
+    // window teardown. The flag exists so future diagnostics can tell an updater-driven
+    // exit from a manual one; the teardown path itself stays upstream-owned.
+    private void MarkUpgradingForHandoff()
+    {
+        try
+        {
+            var marker = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "PaperTodo",
+                "upgrade-handoff.marker");
+            Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+            File.WriteAllText(marker, DateTimeOffset.Now.ToString("O"));
+        }
+        catch
+        {
+            // diagnostics only
         }
     }
 

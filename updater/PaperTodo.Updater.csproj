@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>PaperTodo.Updater</RootNamespace>
+    <AssemblyName>PaperTodoUpdater</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Custom patch (dev branch): the updater ships next to the app with zero
+         framework dependencies of its own — framework-dependent on the .NET 8+
+         runtime the app already carries (via apphost roll-forward is NOT used;
+         instead we rely on the app directory's runtime files sitting beside it
+         at upgrade time). Simplest reliable approach on Windows: self-contained
+         is overkill; use the system-installed .NET runtime when present and
+         fall back in future revisions. -->
+    <SelfContained>false</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Version>1.0.0</Version>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+</Project>

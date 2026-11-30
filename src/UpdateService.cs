@@ -545,8 +545,12 @@ internal static class UpdateService
     }
 
     /// <summary>
-    /// Downloads and stages the update, then swaps files and restarts the app.
-    /// Returns false when the update cannot proceed (network, checksum, disk).
+    /// Downloads and stages the update, then hands off to the independent updater
+    /// (stages 6-7 per ota-upgrade-design skill). The host itself NEVER swaps its
+    /// own live files or subscribes to Application.Exit restart hooks — the three
+    /// historical failure classes (OnClosing cancel, cross-thread Exit, half-applied
+    /// misreported as failed) all lived exactly there.
+    /// Returns false when the handoff cannot proceed (network, checksum, disk).
     /// </summary>
     internal static async Task<bool> TryUpdateToAsync(
         UpdateInfo info,
@@ -558,8 +562,7 @@ internal static class UpdateService
         {
             var staged = await StageUpdateAsync(info, onProgress, cancellation).ConfigureAwait(false);
             BeginStage(UpdateFailureStage.Apply);
-            return ApplyStagedUpdate(staged.ApplyRoot, staged.ApplyFiles, staged.DeletedFiles,
-                restartAfterExit: true);
+            return HandOffToIndependentUpdater(staged, info);
         }
         catch (UpdateAlreadyCurrentException ex)
         {
@@ -574,6 +577,73 @@ internal static class UpdateService
             RecordFailure(_currentStage == UpdateFailureStage.None
                 ? UpdateFailureStage.Unknown
                 : _currentStage, ex);
+            return false;
+        }
+    }
+
+    // Custom patch (dev branch): stages 6-7 handoff. Writes journal-input.json
+    // next to the staged payload, copies PaperTodoUpdater.exe to %TEMP% (it must
+    // not run from the install dir — its own file gets replaced too), launches
+    // it with the host PID, and returns true; the caller then exits via the
+    // fast-upgrading path. The updater waits for this process to die, applies
+    // the journal transaction, launches the new version, and rolls back +
+    // relaunches the old one if the new version fails the startup handshake.
+    private static bool HandOffToIndependentUpdater(StagedUpdate staged, UpdateInfo info)
+    {
+        try
+        {
+            var stagingRoot = Path.GetDirectoryName(staged.ApplyRoot) ?? staged.ApplyRoot;
+            var manifest = ParseManifest(info.Manifest);
+            var plan = new
+            {
+                applyRoot = staged.ApplyRoot,
+                hostVersion = CurrentVersion,
+                files = staged.ApplyFiles
+                    .Select(p =>
+                    {
+                        var entry = manifest.Files.First(f =>
+                            string.Equals(f.Path, p, StringComparison.OrdinalIgnoreCase));
+                        return new { path = p, sha256 = entry.Sha256 };
+                    })
+                    .ToList(),
+                deleted = staged.DeletedFiles
+            };
+            File.WriteAllText(
+                Path.Combine(stagingRoot, "journal-input.json"),
+                JsonSerializer.Serialize(plan, new JsonSerializerOptions { WriteIndented = true }));
+
+            var installedUpdater = Path.Combine(AppContext.BaseDirectory, "PaperTodoUpdater.exe");
+            if (!File.Exists(installedUpdater))
+            {
+                RecordFailure(UpdateFailureStage.Apply,
+                    new InvalidOperationException(
+                        "PaperTodoUpdater.exe is missing from the install directory; cannot continue hands-off."));
+                return false;
+            }
+            var tempUpdater = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "PaperTodo",
+                "PaperTodoUpdater.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(tempUpdater)!);
+            File.Copy(installedUpdater, tempUpdater, true);
+
+            var appDir = AppContext.BaseDirectory.TrimEnd('\\');
+            var args = $"\"{appDir}\" \"{stagingRoot}\" \"{manifest.Version}\" " +
+                       $"{Environment.ProcessId}";
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = tempUpdater,
+                Arguments = args,
+                WorkingDirectory = Path.GetDirectoryName(tempUpdater)!,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            TraceLog($"independent updater launched (target v{manifest.Version}, pid {Environment.ProcessId})");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            RecordFailure(UpdateFailureStage.Apply, ex);
             return false;
         }
     }
@@ -850,113 +920,20 @@ internal static class UpdateService
     private static string HostOf(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
 
-    /// <summary>Atomically swaps staged files into place; the caller restarts the app.</summary>
-    private static bool ApplyStagedUpdate(
-        string applyRoot,
-        IReadOnlyList<string> applyFiles,
-        IReadOnlyList<string> deletedFiles,
-        bool restartAfterExit)
-    {
-        try
-        {
-            var appDir = AppContext.BaseDirectory;
-            // Phase 1: park every file that will be replaced or removed (delete pending
-            // across the restart — a loaded DLL cannot be deleted, but it can be renamed).
-            foreach (var relativeName in applyFiles.Concat(deletedFiles))
-            {
-                var live = Path.Combine(appDir, relativeName);
-                if (!File.Exists(live))
-                {
-                    continue;
-                }
-                var parked = live + ".old";
-                TryDeleteFile(parked);
-                File.Move(live, parked);
-            }
-            // Phase 2: move staged files in. A failure here leaves .old files behind and
-            // possibly a half-applied update; the user re-runs the update to finish it.
-            var movedIn = 0;
-            foreach (var relativeName in applyFiles)
-            {
-                var staged = Path.Combine(applyRoot, relativeName);
-                var live = Path.Combine(appDir, relativeName);
-                Directory.CreateDirectory(Path.GetDirectoryName(live) ?? appDir);
-                File.Move(staged, live);
-                movedIn++;
-            }
-            // Custom patch (dev branch): once every apply file has moved in, the update
-            // IS applied — anything failing afterwards (staging cleanup hitting a locked
-            // file, restart marshalling) must not turn a completed swap into a "failed"
-            // report, as observed during the 2026-11-12 v1.0.1-v1.0.2 upgrade.
-            if (movedIn == applyFiles.Count)
-            {
-                try
-                {
-                    TryDeleteDirectory(Path.GetDirectoryName(applyRoot) ?? applyRoot);
-                }
-                catch (Exception cleanupEx)
-                {
-                    Trace.WriteLine($"[Update] staging cleanup after apply skipped: {cleanupEx.Message}");
-                }
-                if (restartAfterExit && Application.Current is App app)
-                {
-                    try
-                    {
-                        app.Dispatcher.BeginInvoke(() =>
-                        {
-                            app.RequestRestartAfterExit();
-                            RestartAfterApply();
-                        });
-                    }
-                    catch (Exception restartEx)
-                    {
-                        Trace.WriteLine($"[Update] restart scheduling after apply skipped: {restartEx.Message}");
-                    }
-                }
-                return true;
-            }
-            return true;
-        }
-        catch (Exception ex)
-        {
-            // Custom patch (dev branch): name the stage so a half-applied swap is obvious in
-            // the trace log instead of a bare "failed".
-            RecordFailure(UpdateFailureStage.Apply, ex);
-            return false;
-        }
-    }
-
-    // Custom patch (dev branch): the apply runs on a worker thread, so the close-and-restart
-    // must marshal to the UI thread, use the controller's real-close path, and still fall
-    // back to a bare Shutdown for the unlikely case the controller is already gone.
-    private static void RestartAfterApply()
-    {
-        try
-        {
-            var controller = AppController.Current;
-            if (controller is not null)
-            {
-                controller.Exit();
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            RecordFailure(UpdateFailureStage.Restart, ex);
-        }
-        try
-        {
-            Application.Current.Shutdown();
-        }
-        catch
-        {
-        }
-    }
-
     internal static void CleanupLeftoverUpdateFiles()
     {
         try
         {
+            // Custom patch (dev branch): the journal decides. A leftover journal whose
+            // updater died mid-transaction leaves a half-applied install; complete the
+            // cleanup only when it says applied/handshake-ok (fresh files verified), and
+            // never blanket-delete .old backups while an updater transaction may be open.
+            var journalPath = Path.Combine(AppContext.BaseDirectory, "update-journal.json");
+            if (File.Exists(journalPath))
+            {
+                TraceLog("leftover update journal found at startup; leaving .old backups and staging in place for the updater/rollback path");
+                return;
+            }
             foreach (var parked in Directory.EnumerateFiles(AppContext.BaseDirectory, "*.old",
                          SearchOption.AllDirectories))
             {
@@ -971,6 +948,34 @@ internal static class UpdateService
         catch
         {
             // Best-effort only; files still in use are retried on the next launch.
+        }
+    }
+
+    // Custom patch (dev branch): startup handshake for the independent updater. The
+    // updater launched the new version and is polling update-journal.json: flip its
+    // state to "handshake-ok" once this app restored its papers (i.e. startup is
+    // healthy enough to trust the new build). No journal = normal launch, no-op.
+    internal static void SignalStartupHandshake()
+    {
+        try
+        {
+            var journalPath = Path.Combine(AppContext.BaseDirectory, "update-journal.json");
+            if (!File.Exists(journalPath))
+            {
+                return;
+            }
+            var raw = File.ReadAllText(journalPath);
+            var state = System.Text.Json.Nodes.JsonNode.Parse(raw)?["state"]?.ToString();
+            if (state == "applied")
+            {
+                File.WriteAllText(journalPath, raw.Replace("\"state\": \"applied\"",
+                    "\"state\": \"handshake-ok\""));
+                TraceLog("startup handshake signaled to the independent updater");
+            }
+        }
+        catch (Exception ex)
+        {
+            TraceLog($"handshake signal failed: {ex.Message}");
         }
     }
 

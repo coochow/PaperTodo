@@ -234,6 +234,18 @@ public sealed partial class AppController : IDisposable
         // Custom patch (dev branch): clean up files parked by a previous in-app update
         // and, when enabled, run the silent startup update check.
         _ = Task.Run(UpdateService.CleanupLeftoverUpdateFiles);
+        // Custom patch (dev branch): independent-updater handshake. When the app was
+        // launched BY PaperTodoUpdater (an update-journal.json exists and says
+        // "applied"), startup success must be reported back so the updater can
+        // finalize (delete .old backups) instead of rolling us back. Launched
+        // directly (no journal), this is a no-op. The write is deferred until
+        // papers have been restored so a data-load crash still rolls back.
+        _ = Task.Run(async () =>
+        {
+            await Application.Current.Dispatcher.InvokeAsync(
+                () => { }, DispatcherPriority.ApplicationIdle);
+            UpdateService.SignalStartupHandshake();
+        });
         if (State.UpdateCheckEnabled && _trayIcon is { } trayIcon)
         {
             _ = Application.Current.Dispatcher.BeginInvoke(
