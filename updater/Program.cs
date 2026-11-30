@@ -115,6 +115,8 @@ static async Task<int> RunAsync(string appDir, string stagingRoot, string target
     journal.State = "applied";
     File.WriteAllText(journalPath, JsonSerializer.Serialize(journal, JsonOptions()));
     var (ok, launchedProcess) = await LaunchAndWaitForHandshakeAsync(appDir, targetVersion, journalPath, log);
+    // Custom patch (dev branch): a Win32Exception from Process.Start (bad image,
+    // wrong platform) must roll back too — wrap the launch itself.
     if (!ok)
     {
         log.Line("new version failed the startup handshake; rolling back");
@@ -264,12 +266,23 @@ static async Task<(bool ok, Process? launched)> LaunchAndWaitForHandshakeAsync(
         log.Line("FAIL: PaperTodo.exe missing after apply");
         return (false, null);
     }
-    var process = Process.Start(new ProcessStartInfo
+    Process? process;
+    try
     {
-        FileName = exe,
-        WorkingDirectory = appDir,
-        UseShellExecute = true
-    });
+        process = Process.Start(new ProcessStartInfo
+        {
+            FileName = exe,
+            WorkingDirectory = appDir,
+            UseShellExecute = true
+        });
+    }
+    catch (Exception startEx)
+    {
+        // Bad image / wrong platform / missing dependencies — the new version
+        // cannot run at all; the caller rolls back.
+        log.Line($"FAIL: could not start the new version: {startEx.Message}");
+        return (false, null);
+    }
     if (process is null)
     {
         log.Line("FAIL: could not start the new version");
@@ -371,7 +384,41 @@ static void CleanupSuccess(string appDir, string journalPath, string stagingRoot
     }
     TryDeleteJournal(journalPath, log);
     TryDeleteDirectory(stagingRoot);
-    log.Line("cleanup done (.old, journal, staging)");
+    // Custom patch (dev branch): also sweep the per-run updater copies the host
+    // created under %LOCALAPPDATA%\PaperTodo\updater-run-* — this run's own exe
+    // included: a single-file publish leaves no loaded sibling DLLs, so the exe
+    // can delete itself via cmd /c delay on Windows.
+    try
+    {
+        var localPaperTodo = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PaperTodo");
+        if (Directory.Exists(localPaperTodo))
+        {
+            foreach (var runDir in Directory.EnumerateDirectories(localPaperTodo, "updater-run-*"))
+            {
+                TryDeleteDirectory(runDir);
+            }
+        }
+        var selfPath = Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(selfPath) &&
+            selfPath.Contains("updater-run-", StringComparison.OrdinalIgnoreCase))
+        {
+            // The running exe cannot delete itself directly; park the deletion in cmd.
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{Path.GetDirectoryName(selfPath)}\"",
+                WindowStyle = ProcessWindowStyle.Hidden,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+        }
+    }
+    catch (Exception ex)
+    {
+        log.Line($"updater-run cleanup skipped: {ex.Message}");
+    }
+    log.Line("cleanup done (.old, journal, staging, updater-run)");
 }
 
 static void TryDeleteJournal(string journalPath, UpdaterLog log)

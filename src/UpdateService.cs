@@ -386,8 +386,11 @@ internal static class UpdateService
                 DeltaZipUrl = deltaUrl,
                 // Custom patch (dev branch): the GitHub release serves byte-identical assets;
                 // used when the mirror's download host is unreachable or flaky.
+                // The mirror's latest.json names the ZIP "PaperTodo_1.0.x.zip" while the
+                // GitHub asset is "PaperTodo-v1.0.x-win-x64-multi-file.zip" — build the
+                // fallback from the release's actual naming scheme (P12-era 404 fix).
                 FallbackMultiFileZipUrl =
-                    $"https://github.com/{Repository}/releases/download/v{version}/{zipName}",
+                    $"https://github.com/{Repository}/releases/download/v{version}/{MultiFileZipAssetName(version)}",
                 FallbackDeltaZipUrl = manifest.Delta?.Asset is { Length: > 0 } deltaAssetName
                     ? $"https://github.com/{Repository}/releases/download/v{version}/{deltaAssetName}"
                     : null,
@@ -615,16 +618,25 @@ internal static class UpdateService
             var installedUpdater = Path.Combine(AppContext.BaseDirectory, "PaperTodoUpdater.exe");
             if (!File.Exists(installedUpdater))
             {
+                // Custom patch (dev branch): releases before the independent updater
+                // (<= v1.0.6) do not ship PaperTodoUpdater.exe. Their in-app apply
+                // path is long gone, so the honest answer is the manual-download
+                // hint rather than a silent dead end.
                 RecordFailure(UpdateFailureStage.Apply,
                     new InvalidOperationException(
-                        "PaperTodoUpdater.exe is missing from the install directory; cannot continue hands-off."));
+                        "This install predates the independent updater. Please download the multi-file ZIP from the release page and replace this copy once; future upgrades are unattended."));
                 return false;
             }
-            var tempUpdater = Path.Combine(
+            // Custom patch (dev branch): launch from a staging COPY of the updater —
+            // never from the install dir (its own exe is one of the files being
+            // replaced). A unique per-run copy avoids a running-instance lock when
+            // two upgrades happen back to back.
+            var runDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "PaperTodo",
-                "PaperTodoUpdater.exe");
-            Directory.CreateDirectory(Path.GetDirectoryName(tempUpdater)!);
+                "updater-run-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(runDir);
+            var tempUpdater = Path.Combine(runDir, "PaperTodoUpdater.exe");
             File.Copy(installedUpdater, tempUpdater, true);
 
             var appDir = AppContext.BaseDirectory.TrimEnd('\\');
@@ -919,6 +931,12 @@ internal static class UpdateService
 
     private static string HostOf(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
+
+    // Custom patch (dev branch): the fork's release ZIP asset name, as produced by
+    // custom-release.yml ($zipName). Used for the GitHub fallback when the check
+    // came from the mirror channel, whose latest.json uses the PaperTodo_v.zip form.
+    private static string MultiFileZipAssetName(string version) =>
+        $"PaperTodo-v{version}-win-x64-multi-file.zip";
 
     internal static void CleanupLeftoverUpdateFiles()
     {
