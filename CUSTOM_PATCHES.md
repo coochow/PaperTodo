@@ -95,8 +95,8 @@
 - [ ] 真实实例 `autoMoveCompletedTodosToBottom` 仍为 `false`：P14 部署后需用户打开一次开关（或经同意改 data.json）才会启用新排序。
 - [ ] 真实实例 `resizeGripMode` 仍为 `soft`：升级 v1.0.6 后需在 设置→视觉 选「隐藏」或点恢复默认，右下角点阵才会消失。
 - [x] P18 一键恢复所有默认设置：已随 v1.0.6 发布；入口=设置→关于→维护，按钮为编译级验证，待用户首次使用时点验。
-- [ ] P20 OTA 独立更新器已实现并推送 dev（65651006，2026-11-30）：PaperTodoUpdater.exe（journal 事务/写入前 SHA-256 校验/启动握手/失败回滚+旧版重启），主程序删应用内 apply+restart，改交接+快速退出；E2E 门禁 tools/ota/e2e-upgrade-check.ps1 已用 v1.0.6 真实包验证（338 文件哈希、0 残留 .old、journal 清理）+ 4 项故障注入全过（坏哈希拒改/锁死回滚/握手失败回滚/无 plan 退出）。发版前还需：①CI 把 PaperTodoUpdater.exe 编进发布 zip+manifest（updater 需随包分发）②更新器自身随包发布后跑一次「上一版真实包→新版」全链 ③镜像兜底 URL 资产名修正。规范载体=user_skills/ota-upgrade-design skill（已回填实测参数）。
-- [ ] P19 跨线程重启修复（ca38ff96）已被 P20 取代：P20 删除了整段应用内 apply/restart 代码路径，发版时 P19 随 P20 一起带出。
+- [x] P20 OTA 独立更新器完整落地并推送 dev（08ba3a46，2026-11-30）：PaperTodoUpdater.exe（journal 事务/写入前 SHA-256/启动握手/失败回滚+旧版重启），主程序删应用内 apply+restart 改交接+快速退出；CI 把 updater（单文件）编进发布 zip+manifest；E2E 门禁 tools/ota/e2e-upgrade-check.ps1 用 v1.0.6 真实包+CI 单文件 updater 验证（338 文件哈希 PASS）；5 项故障注入全过（坏哈希拒改/锁死回滚/握手失败回滚/无 plan 退出/新版本启动失败回滚）；镜像全量兜底 URL 资产名修正（P12 遗留 404 已修）。规范载体=user_skills/ota-upgrade-design skill。剩发版执行链：bump 1.0.7→tag→CI→GitLab 同步→用户日常实例升一次（旧版无 updater，会走「手动下载提示」路径——见升级说明预告）。
+- [x] P19 跨线程重启修复（ca38ff96）已被 P20 取代：P20 删除了整段应用内 apply/restart 代码路径，随 P20 一起带出。
 - [ ] 已知 P12 遗留（非 v1.0.6 回归）：镜像 UpdateInfo 的全量包 GitHub 兜底 URL 使用 latest.json 的 FileName（PaperTodo_1.0.x.zip），GitHub Release 实际资产名是 PaperTodo-v1.0.x-win-x64-multi-file.zip，全量兜底会 404；增量兜底名取自 manifest，正常。下版修正兜底名或改为从 GitHub API 取资产名。
 - [ ] 上游发布 4.0 正式版：执行首次 rebase（fork 点 411078b 落后上游已较多；预期冲突点 `PaperTitles.cs`/`RefreshExperimentalOpacity`/`Note.cs` noteMouseDown，按裁决规则 2/3/6 处理）；
 - [ ] issue #384 若作者实现同类标题逻辑：撤 P3；#383 上下停靠若作者想通交互：直接用上游；
