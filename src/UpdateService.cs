@@ -37,6 +37,13 @@ internal static class UpdateService
         "https://gitlab.vmic.xyz/res/soft/common_tools/-/raw/master/PaperTodo/latest.json";
     private const string InternalFileRoot =
         "https://gitlab.vmic.xyz/res/soft/common_tools/-/raw/master/PaperTodo/File";
+    // Custom patch (dev branch): OTA self-test mode. PAPERTODO_OTA_SELFTEST_URL points
+    // the whole check pipeline (latest.json + File root) at a local HTTP server that
+    // serves a fake "newer release" built from the app's own directory — letting the
+    // REAL binary run the REAL stages 1-5 and the REAL handoff, exit, apply, restart
+    // and startup handshake end-to-end on a test machine. Empty/unset = production.
+    private static readonly string? SelftestUrl =
+        Environment.GetEnvironmentVariable("PAPERTODO_OTA_SELFTEST_URL");
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -154,7 +161,8 @@ internal static class UpdateService
         LastFailureDetail = "";
     }
 
-    private static void TraceLog(string message)
+    // Custom patch (dev branch): internal for the OTA self-test driver.
+    internal static void TraceLog(string message)
     {
         var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}";
         Trace.WriteLine($"[Update] {message}");
@@ -320,6 +328,22 @@ internal static class UpdateService
         return await CheckGitHubReleaseAsync().ConfigureAwait(false);
     }
 
+    // Custom patch (dev branch): self-test URLs. In self-test mode every hard-coded
+    // channel URL is rewritten to the local server so no production endpoint is hit.
+    private static string ChannelUrl(string productionUrl)
+    {
+        if (string.IsNullOrWhiteSpace(SelftestUrl))
+        {
+            return productionUrl;
+        }
+        // Replace scheme+host+optional base path with the self-test root.
+        var marker = "raw/master/PaperTodo";
+        var idx = productionUrl.IndexOf(marker, StringComparison.Ordinal);
+        return idx >= 0
+            ? SelftestUrl.TrimEnd('/') + productionUrl[(idx + marker.Length)..]
+            : productionUrl;
+    }
+
     // Custom patch (dev branch): three-way mirror outcome so the "up to date"
     // verdict is distinguishable from a failed probe.
     private enum MirrorCheckResultKind
@@ -336,7 +360,7 @@ internal static class UpdateService
         try
         {
             using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-            var pointerJson = await Http.GetStringAsync(InternalLatestUrl, probe.Token).ConfigureAwait(false);
+            var pointerJson = await Http.GetStringAsync(ChannelUrl(InternalLatestUrl), probe.Token).ConfigureAwait(false);
             using var pointer = JsonDocument.Parse(StripBom(pointerJson));
             var root = pointer.RootElement;
             var version = GetStringProperty(root, "LatestVersion").Trim();
@@ -362,7 +386,7 @@ internal static class UpdateService
                 return new MirrorCheckResult(MirrorCheckResultKind.Failed);
             }
             var manifestJson = await Http.GetStringAsync(
-                $"{InternalFileRoot}/{Uri.EscapeDataString(manifestName)}", probe.Token).ConfigureAwait(false);
+                ChannelUrl($"{InternalFileRoot}/{Uri.EscapeDataString(manifestName)}"), probe.Token).ConfigureAwait(false);
             var manifest = ParseManifest(manifestJson);
             if (!string.Equals(manifest.Version, version, StringComparison.OrdinalIgnoreCase))
             {
@@ -375,14 +399,14 @@ internal static class UpdateService
                 return new MirrorCheckResult(MirrorCheckResultKind.Failed);
             }
             var deltaUrl = manifest.Delta is { } delta && !string.IsNullOrWhiteSpace(delta.Asset)
-                ? $"{InternalFileRoot}/{Uri.EscapeDataString(delta.Asset)}"
+                ? ChannelUrl($"{InternalFileRoot}/{Uri.EscapeDataString(delta.Asset)}")
                 : null;
             return new MirrorCheckResult(MirrorCheckResultKind.UpdateInfo, new UpdateInfo
             {
                 Version = version,
                 ReleaseUrl = $"https://gitlab.vmic.xyz/res/soft/common_tools/-/tree/master/PaperTodo",
                 Manifest = manifestJson,
-                MultiFileZipUrl = $"{InternalFileRoot}/{Uri.EscapeDataString(zipName)}",
+                MultiFileZipUrl = ChannelUrl($"{InternalFileRoot}/{Uri.EscapeDataString(zipName)}"),
                 DeltaZipUrl = deltaUrl,
                 // Custom patch (dev branch): the GitHub release serves byte-identical assets;
                 // used when the mirror's download host is unreachable or flaky.

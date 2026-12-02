@@ -403,11 +403,13 @@ static void CleanupSuccess(string appDir, string journalPath, string stagingRoot
         if (!string.IsNullOrEmpty(selfPath) &&
             selfPath.Contains("updater-run-", StringComparison.OrdinalIgnoreCase))
         {
-            // The running exe cannot delete itself directly; park the deletion in cmd.
+            // The running exe cannot delete itself directly; park the deletion in
+            // cmd with retries (ping waits for process teardown, then two rmdir
+            // attempts spaced apart handle AV-held handles).
             Process.Start(new ProcessStartInfo
             {
                 FileName = "cmd.exe",
-                Arguments = $"/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{Path.GetDirectoryName(selfPath)}\"",
+                Arguments = $"/c ping 127.0.0.1 -n 4 > nul & rmdir /s /q \"{Path.GetDirectoryName(selfPath)}\" & ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"{Path.GetDirectoryName(selfPath)}\" > nul 2>&1",
                 WindowStyle = ProcessWindowStyle.Hidden,
                 UseShellExecute = false,
                 CreateNoWindow = true

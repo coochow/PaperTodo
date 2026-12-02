@@ -135,6 +135,16 @@ public partial class App : Application
             return;
         }
 
+        // Custom patch (dev branch): OTA self-test — after a normal start, run the
+        // REAL update pipeline (check/download/verify/stage/handoff/exit) against the
+        // local self-test server. The relaunch by PaperTodoUpdater brings the same
+        // binary up WITHOUT this argument, so the cycle terminates with the new
+        // version running normally and writing its startup handshake.
+        if (startupCommand.Kind == StartupCommandKind.SelftestOtaUpdate)
+        {
+            _controller.ScheduleOtaSelftestRun();
+        }
+
         SessionEnding += (s, args) => _controller?.ExitForSystemShutdown();
         var handlesInitialVisibility = startupCommand.Kind is
             StartupCommandKind.Hide or StartupCommandKind.Toggle;

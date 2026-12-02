@@ -9,7 +9,11 @@ public enum StartupCommandKind
     NewTodo,
     NewNote,
     Exit,
-    EnableMcpForCodex
+    EnableMcpForCodex,
+    // Custom patch (dev branch): OTA self-test driver — boots the app, runs the
+    // REAL update pipeline against PAPERTODO_OTA_SELFTEST_URL and exits through
+    // the real handoff path. Test-harness only; never a production command.
+    SelftestOtaUpdate
 }
 
 public sealed class StartupCommand
@@ -45,6 +49,8 @@ public sealed class StartupCommand
             "new-note" or "note" or "paper" => StartupCommandKind.NewNote,
             "exit" or "quit" => StartupCommandKind.Exit,
             "enable-mcp-for-codex" => StartupCommandKind.EnableMcpForCodex,
+            // Custom patch (dev branch): see SelftestOtaUpdate.
+            "selftest-ota-update" => StartupCommandKind.SelftestOtaUpdate,
             _ => StartupCommandKind.None
         });
     }
