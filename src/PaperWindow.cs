@@ -754,7 +754,13 @@ public sealed partial class PaperWindow : Window
             UpdateAdvancedInteractionLockVisuals();
             RefreshEffectiveTopmost();
         };
-        Loaded += (_, _) => TryAttachWindowMessageHook();
+        Loaded += (_, _) =>
+        {
+            TryAttachWindowMessageHook();
+            // Custom patch (dev branch): scrollbars are realized only after the first
+            // layout; re-apply the current paper opacity once they exist.
+            RefreshExperimentalOpacity(animate: false);
+        };
         Activated += (_, _) =>
         {
             TryAttachWindowMessageHook();

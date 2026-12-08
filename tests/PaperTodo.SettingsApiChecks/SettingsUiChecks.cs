@@ -160,7 +160,8 @@ internal static partial class Program
         title.State.Papers.Add(new PaperData { Title = "abcdef" });
         SettingsFor(title, () => true, _ => { });
         Invoke(title, "SetMaxTitleLength", 2);
-        Check(title.State.MaxTitleLength == 2 && title.State.Papers[0].Title == "ab", "UI title changes reuse catalog clamping.");
+        Check(title.State.MaxTitleLength == 2 && title.State.Papers[0].Title == "abcd",
+            "UI title changes reuse catalog clamping with the P3 full-width budget.");
         var failed = Controller();
         SettingsFor(failed, () => false, _ => throw new Exception("Failed writes must not publish."));
         Invoke(failed, "ToggleTodoPaperLinks");
@@ -177,6 +178,40 @@ internal static partial class Program
         var frame = new DispatcherFrame();
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => frame.Continue = false));
         Dispatcher.PushFrame(frame);
+    }
+
+    private static void ReminderPresetEditorBehavior()
+    {
+        var c = Controller();
+        c.State.ExperimentalTodoReminders = true;
+        c.State.ExperimentalTodoReminderRelativePresets = "30m, 1h";
+        c.State.ExperimentalTodoReminderAbsolutePresets = "09:00";
+        var root = (UIElement)Invoke(c, "BuildLabsTodoReminderSettings")!;
+        var boxes = LogicalDescendants(root).OfType<TextBox>().ToArray();
+        Check(boxes.Length == 2 &&
+              boxes[0].Text == "30m, 1h" &&
+              boxes[1].Text == "09:00",
+            "The labs reminder card must expose both configured preset editors.");
+        Check(boxes.All(box => box.IsEnabled),
+            "Enabled reminders must expose editable preset boxes.");
+
+        c.State.ExperimentalTodoReminders = false;
+        var disabledRoot = (UIElement)Invoke(c, "BuildLabsTodoReminderSettings")!;
+        var disabledBoxes = LogicalDescendants(disabledRoot).OfType<TextBox>().ToArray();
+        Check(disabledBoxes.Length == 2 && disabledBoxes.All(box => !box.IsEnabled),
+            "Disabling reminders must disable both preset boxes.");
+    }
+
+    private static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            yield return child;
+            foreach (var descendant in LogicalDescendants(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     private static void SettingsEditorBehavior()

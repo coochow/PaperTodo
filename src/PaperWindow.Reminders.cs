@@ -279,24 +279,31 @@ public sealed partial class PaperWindow
             return Strings.Get("TodoReminderCountdownNow");
         }
 
+        // Custom patch (dev branch): count whole remaining units. Ceiling made a
+        // reminder tomorrow read "2天" and 23h59m read "24小时".
         if (remaining.TotalMinutes < 60)
         {
             return Strings.Format(
                 "TodoReminderCountdownMinutesFormat",
-                Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes)));
+                Math.Max(1, (int)remaining.TotalMinutes));
         }
 
         if (remaining.TotalHours < 24)
         {
             return Strings.Format(
                 "TodoReminderCountdownHoursFormat",
-                Math.Max(1, (int)Math.Ceiling(remaining.TotalHours)));
+                Math.Max(1, (int)remaining.TotalHours));
         }
 
         return Strings.Format(
             "TodoReminderCountdownDaysFormat",
-            Math.Max(1, (int)Math.Ceiling(remaining.TotalDays)));
+            TodoReminderCountdownDays(remaining));
     }
+
+    // Custom patch (dev branch): count whole remaining days. Ceiling made a reminder
+    // tomorrow display "2天" whenever more than 24 hours remained.
+    internal static int TodoReminderCountdownDays(TimeSpan remaining) =>
+        Math.Max(1, (int)remaining.TotalDays);
 
     private string TodoReminderToolTip(PaperItem item)
     {
@@ -402,53 +409,76 @@ public sealed partial class PaperWindow
         var defaultMinutes =
             ExperimentalTodoReminderOptions.NormalizeQuickMinutes(
                 _controller.State.ExperimentalTodoReminderQuickMinutes);
-        var minutePresets = new[]
+        // Custom patch (dev branch): presets come from user configuration; an empty
+        // relative list keeps the upstream quick-minute menu unchanged.
+        var relativePresets = TodoReminderPresets.ParseRelative(
+            _controller.State.ExperimentalTodoReminderRelativePresets,
+            defaultMinutes);
+        foreach (var preset in relativePresets)
         {
-            defaultMinutes,
-            10,
-            30,
-            60
-        }.Distinct().ToArray();
-        foreach (var minutes in minutePresets)
-        {
-            var label = Strings.Format("TodoReminderInMinutesFormat", minutes);
-            if (minutes == defaultMinutes)
+            var label = TodoReminderPresets.RelativeLabel(preset);
+            if (preset.TotalMinutes == defaultMinutes)
             {
                 label += Strings.Get("TodoReminderDefaultSuffix");
             }
 
-            var reminderAt = now.AddMinutes(minutes);
+            var reminderAt = now + preset.Delay;
             menu.Items.Add(MenuItem(
                 label,
                 (_, _) => QueueTodoReminderChange(itemId, reminderAt)));
         }
 
-        menu.Items.Add(MenuSeparator());
-        var todayEvening = LocalReminderTime(now.LocalDateTime.Date, 18, 0);
-        if (todayEvening is { } evening && evening > now)
+        // Custom patch (dev branch): configured absolute presets replace the built-in
+        // today-evening / tomorrow-morning pair; past fixed dates stay hidden.
+        var absoluteEntries = new List<(string Label, DateTimeOffset At)>();
+        var absolutePresets = TodoReminderPresets.ParseAbsolute(
+            _controller.State.ExperimentalTodoReminderAbsolutePresets);
+        if (absolutePresets.Count > 0)
         {
-            menu.Items.Add(MenuItem(
-                Strings.Format(
-                    "TodoReminderPresetAtFormat",
-                    evening.ToLocalTime().ToString(
-                        "ddd HH:mm",
-                        UiLanguages.EffectiveCulture)),
-                (_, _) => QueueTodoReminderChange(itemId, evening)));
+            foreach (var preset in absolutePresets)
+            {
+                if (preset.Resolve(now) is not { } savedReminderAt ||
+                    savedReminderAt <= now)
+                {
+                    continue;
+                }
+
+                absoluteEntries.Add((
+                    Strings.Format(
+                        "TodoReminderPresetAtFormat",
+                        TodoReminderPresets.AbsoluteLabel(preset, now)),
+                    savedReminderAt));
+            }
+        }
+        else
+        {
+            // Default scheduled presets: tomorrow 10:00 and 17:00, the day after
+            // tomorrow 17:00. They resolve at menu-open time, not at configuration time.
+            foreach (var preset in TodoReminderPresets.CreateDefaultAbsolutePresets())
+            {
+                if (preset.Resolve(now) is not { } savedReminderAt ||
+                    savedReminderAt <= now)
+                {
+                    continue;
+                }
+
+                absoluteEntries.Add((
+                    Strings.Format(
+                        "TodoReminderPresetAtFormat",
+                        TodoReminderPresets.AbsoluteLabel(preset, now)),
+                    savedReminderAt));
+            }
         }
 
-        var tomorrowMorning = LocalReminderTime(
-            now.LocalDateTime.Date.AddDays(1),
-            9,
-            0);
-        if (tomorrowMorning is { } morning)
+        if (absoluteEntries.Count > 0)
         {
-            menu.Items.Add(MenuItem(
-                Strings.Format(
-                    "TodoReminderPresetAtFormat",
-                    morning.ToLocalTime().ToString(
-                        "ddd HH:mm",
-                        UiLanguages.EffectiveCulture)),
-                (_, _) => QueueTodoReminderChange(itemId, morning)));
+            menu.Items.Add(MenuSeparator());
+            foreach (var entry in absoluteEntries)
+            {
+                menu.Items.Add(MenuItem(
+                    entry.Label,
+                    (_, _) => QueueTodoReminderChange(itemId, entry.At)));
+            }
         }
 
         var customInitial = item.ReminderAt is { } existing && existing > now
@@ -464,6 +494,7 @@ public sealed partial class PaperWindow
                             this,
                             customInitial,
                             _controller.State.EnableAnimations,
+                            () => _controller.OpenTodoReminderPresetSettings(),
                             out var customReminder))
                     {
                         return;
@@ -521,24 +552,6 @@ public sealed partial class PaperWindow
                 : null;
         _controller.NotifyTodoReminderChanged(saveImmediately: true);
         ReconcileTodoRows([item.Id], item.Id);
-    }
-
-    private static DateTimeOffset? LocalReminderTime(
-        DateTime date,
-        int hour,
-        int minute)
-    {
-        var local = DateTime.SpecifyKind(
-            date.Date.AddHours(hour).AddMinutes(minute),
-            DateTimeKind.Unspecified);
-        if (TimeZoneInfo.Local.IsInvalidTime(local))
-        {
-            return null;
-        }
-
-        return new DateTimeOffset(
-            local,
-            TimeZoneInfo.Local.GetUtcOffset(local));
     }
 
 internal void PreserveTriggeredTodoReminderInHistory(

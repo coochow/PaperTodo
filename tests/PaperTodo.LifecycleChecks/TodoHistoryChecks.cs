@@ -464,6 +464,32 @@ internal static class TodoHistoryChecks
         await Focus(window, Editors(window)["row-0"]);
         await SendKey(window, Key.Y);
         Require(paper.Items.Count == 5 && paper.Items[1].Id == insertedId, "insert redo changed the new row identity");
+
+        // Ctrl+Enter inserts above the focused row (dev-branch patch): from the first
+        // row it creates a new first row; the original rows keep their order and the
+        // inserted row shares the same paper-level undo/redo path as plain Enter.
+        await Reset(4);
+        await SendKey(window, Key.Enter, expectPaperHistory: false, control: true);
+        var aboveId = paper.Items[0].Id;
+        Require(paper.Items.Count == 5 && aboveId != "row-0" && paper.Items[1].Id == "row-0",
+            "Ctrl+Enter did not insert a new first row above the focused row");
+        Require(Editors(window)[aboveId].IsKeyboardFocused,
+            "Ctrl+Enter did not focus the inserted first row");
+        await SendKey(window, Key.Z);
+        Require(paper.Items.Count == 4 && paper.Items[0].Id == "row-0" &&
+                paper.Items.All(item => item.Id != aboveId),
+            "Ctrl+Enter undo did not restore the original first row");
+        RequirePresentation(window, paper, "Ctrl+Enter insert undo");
+        await SendKey(window, Key.Y);
+        Require(paper.Items.Count == 5 && paper.Items[0].Id == aboveId,
+            "Ctrl+Enter redo changed the inserted row identity");
+        await Reset(4);
+        await Focus(window, Editors(window)["row-1"]);
+        await SendKey(window, Key.Enter, expectPaperHistory: false, control: true);
+        var middleId = paper.Items[1].Id;
+        Require(paper.Items.Count == 5 && middleId != "row-1" && paper.Items[2].Id == "row-1",
+            "Ctrl+Enter did not insert above the focused middle row");
+
         await Reset(1);
         Invoke(window, "RemoveItem", paper.Items[0], true, null, true);
         await Idle();

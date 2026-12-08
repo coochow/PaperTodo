@@ -991,24 +991,35 @@ public sealed partial class PaperWindow
 
     private void OnWindowPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        // Custom patch (dev branch): Shift + wheel tunes the whole-window persistent
-        // opacity (the paper fades as one surface). Alt is reserved for a future
-        // background-only channel that upstream material transparency may enable.
-        // Ctrl + wheel keeps the upstream text-zoom behavior.
+        // Custom patch (dev branch): Shift+wheel tunes paper and text opacity together;
+        // Alt+wheel tunes the paper surface only (text stays opaque). Ctrl+wheel keeps
+        // the upstream text-zoom behavior.
         var modifiers = Keyboard.Modifiers;
+        if ((modifiers & ModifierKeys.Alt) != 0 &&
+            (modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) == 0)
+        {
+            var step = e.Delta > 0
+                ? ExperimentalOpacityLevels.Step
+                : -ExperimentalOpacityLevels.Step;
+            // Per-paper tuning (mirrors Ctrl+wheel text zoom). The wheel intent IS
+            // persistent transparency — auto-enable the feature flag on first use;
+            // the level lands on THIS paper, leaving other papers on the global default.
+            var current = _paper.PersistentPaperOpacityLevel ??
+                _controller.State.ExperimentalPersistentPaperOpacityLevel;
+            _controller.SetPaperSurfacePersistentOpacity(_paper, current + step);
+            e.Handled = true;
+            return;
+        }
+
         if ((modifiers & ModifierKeys.Shift) != 0 &&
             (modifiers & (ModifierKeys.Alt | ModifierKeys.Control)) == 0)
         {
-            var step = e.Delta > 0 ? 0.05 : -0.05;
-            // Custom patch (dev branch): per-paper tuning (mirrors Ctrl+wheel text
-            // zoom). The wheel intent IS persistent transparency — auto-enable the
-            // feature flag on first use; the level lands on THIS paper, leaving other
-            // papers on the global default.
-            _controller.SetPaperPersistentOpacity(
-                _paper,
-                (_paper.PersistentOpacityLevel != 0
-                    ? _paper.PersistentOpacityLevel
-                    : _controller.State.ExperimentalPersistentPaperOpacityLevel) + step);
+            var step = e.Delta > 0
+                ? ExperimentalOpacityLevels.Step
+                : -ExperimentalOpacityLevels.Step;
+            var current = _paper.PersistentPaperOpacityLevel ??
+                _controller.State.ExperimentalPersistentPaperOpacityLevel;
+            _controller.SetPaperPersistentOpacity(_paper, current + step);
             e.Handled = true;
             return;
         }

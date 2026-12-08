@@ -27,7 +27,9 @@ public static class Strings
             // Custom patch (dev branch): persistent-opacity + immersive strings.
             ["LabsFocusPersistentGroup"] = ["常驻透明", "Persistent", "常時", "상시"],
             ["LabsEnablePersistentPaperOpacity"] = ["纸片常驻半透明", "Always fade papers", "紙を常に半透明", "메모 항상 반투명"],
-            ["TipLabsPersistentPaperOpacity"] = ["展开的纸片任何时候都保持半透明（含编辑时）；适合把纸片当悬浮参考卡贴在其他内容上方。文字也会随之变淡，介意文字清晰度请关闭或调高级别。", "Expanded papers stay semi-transparent at all times, including while editing; useful as floating reference cards over other content. Text fades too — raise the level or disable if readability suffers.", "展開された紙は編集中を含め常に半透明になります。他のコンテンツの上に浮かぶ参考カードに向いています。文字も薄くなるため、読みにくい場合はレベルを上げるか無効にしてください。", "펼쳐진 메모는 편집 중을 포함해 항상 반투명하게 유지됩니다. 다른 콘텐츠 위에 떠 있는 참조 카드로 활용하기 좋습니다. 글자도 함께 옅어지므로 가독성이 걱정되면 수준을 올리거나 끄세요."],
+            ["TipLabsPersistentPaperOpacity"] = ["展开的纸片任何时候都保持半透明（含编辑时）；适合把纸片当悬浮参考卡贴在其他内容上方。默认纸张与文字一起变淡；开启“纸张与文字分别设置”后可只淡化纸张、保持文字清晰。", "Expanded papers stay semi-transparent at all times, including while editing; useful as floating reference cards over other content. Paper and text fade together by default; enable Separate paper and text to fade only the paper and keep text crisp.", "展開された紙は編集中を含め常に半透明になります。他のコンテンツの上に浮かぶ参考カードに向いています。既定では紙と文字が一緒に薄くなります。「紙と文字を別々に」を有効にすると、紙だけを薄くして文字を鮮明に保てます。", "펼쳐진 메모는 편집 중을 포함해 항상 반투명하게 유지됩니다. 다른 콘텐츠 위에 떠 있는 참조 카드로 활용하기 좋습니다. 기본값은 메모와 글자가 함께 옅어지며, '메모와 글자 따로'를 켜면 메모만 투명하게 하고 글자는 선명하게 유지할 수 있습니다."],
+            ["LabsPersistentOpacitySeparate"] = ["纸张与文字分别设置", "Separate paper and text", "紙と文字を別々に", "메모와 글자 따로"],
+            ["LabsPersistentTextOpacityLevel"] = ["文字透明度", "Text opacity", "文字の透明度", "글자 투명도"],
             ["ShortcutCollapseExpandedPapers"] = ["收起/展开全部纸片（胶囊不动）", "Collapse/restore papers (capsules stay)", "紙を折りたたみ/復元（カプセル維持）", "메모 접기/복원(캡슐 유지)"],
             ["LabsPersistentPaperOpacityLevel"] = ["纸片常驻透明度", "Persistent paper opacity", "紙の常時透明度", "메모 상시 투명도"],
             ["LabsFocusRestingGroup"] = ["静置", "Resting", "静置", "유휴"],
@@ -120,6 +122,19 @@ public static class Strings
             ["DataImportMalformedFile"] = ["「{0}」的 PaperTodo 元数据已损坏，未导入。", "The PaperTodo metadata in \"{0}\" is malformed; the file was skipped.", "「{0}」の PaperTodo メタデータが壊れているため読み込めませんでした。", "\"{0}\"의 PaperTodo 메타데이터가 손상되어 가져오지 않았습니다."],
             ["DataImportImageWarning"] = ["「{0}」中的图片未能导入，对应链接已保留原样。", "Image \"{0}\" could not be imported; its link was left unchanged.", "「{0}」の画像を読み込めませんでした。リンクは元のまま残します。", "\"{0}\" 이미지를 가져오지 못했으며 링크는 그대로 두었습니다."],
             ["DataExportImageWarning"] = ["「{0}」中的部分图片未能导出，正文已按原文保留。", "Some images in \"{0}\" could not be exported; the source text was kept as-is.", "「{0}」の一部の画像を書き出せませんでした。本文は元のまま保持されています。", "\"{0}\"의 일부 이미지를 내보내지 못했으며 본문은 원본 그대로 유지되었습니다."],
+            // Custom patch (dev branch): configurable reminder presets.
+            ["TodoReminderRelativeMinutesFormat"] = ["{0} 分钟后", "In {0} minutes", "{0} 分後", "{0}분 후"],
+            ["TodoReminderRelativeHoursFormat"] = ["{0} 小时后", "In {0} hours", "{0} 時間後", "{0}시간 후"],
+            ["TodoReminderRelativeDaysFormat"] = ["{0} 天后", "In {0} days", "{0} 日後", "{0}일 후"],
+            ["LabsTodoReminderRelativePresets"] = ["常用相对时间", "Relative presets", "相対プリセット", "상대 프리셋"],
+            ["TipLabsTodoReminderRelativePresets"] = ["用逗号分隔，例如：30分钟, 1小时, 3天, 7天；也支持 30m、1h、3d 与「半小时」。留空时使用默认快捷时间（如 2 小时）和 10 分钟。", "Comma-separated, for example: 30m, 1h, 3d, 7d. Also accepts 30 minutes / 1 hour / 3 days and half an hour. Leave empty for the default quick time (for example 2 hours) and 10 minutes.", "カンマ区切りで指定します。例：30分, 1時間, 3日, 7日（30m / 1h / 3d も可）。空欄の場合は既定のクイック時間（例：2時間）と 10 分を使います。", "쉼표로 구분합니다. 예: 30분, 1시간, 3일, 7일(30m/1h/3d 가능). 비워 두면 기본 빠른 시간(예: 2시간)과 10분을 사용합니다."],
+            ["TodoReminderTodayAtFormat"] = ["今天 {0}", "Today {0}", "今日 {0}", "오늘 {0}"],
+            ["TodoReminderTomorrowAtFormat"] = ["明天 {0}", "Tomorrow {0}", "明日 {0}", "내일 {0}"],
+            ["TodoReminderDayAfterTomorrowAtFormat"] = ["后天 {0}", "Day after tomorrow {0}", "明後日 {0}", "모레 {0}"],
+            ["TodoReminderDaysAfterAtFormat"] = ["{0} 天后 {1}", "In {0} days at {1}", "{0} 日後 {1}", "{0}일 후 {1}"],
+            ["TodoReminderConfigurePresets"] = ["常用时间设置…", "Configure presets…", "プリセット設定…", "프리셋 설정…"],
+            ["LabsTodoReminderAbsolutePresets"] = ["常用指定时刻", "Scheduled time presets", "指定時刻プリセット", "지정 시각 프리셋"],
+            ["TipLabsTodoReminderAbsolutePresets"] = ["用逗号分隔。支持 09:00（最近一次今天/明天）、1d 15:00（明天 15:00）、2d 09:00（后天 09:00）；也支持 1天 15点 这种写法。留空时使用默认的明天 10:00、明天 17:00、后天 17:00。", "Comma-separated. Supports 09:00 (next occurrence today/tomorrow), 1d 15:00 (tomorrow at 15:00), 2d 09:00 (the day after tomorrow at 09:00), and forms such as 1 day 15:00. Leave empty for the default tomorrow 10:00, tomorrow 17:00 and the day after tomorrow 17:00.", "カンマ区切りで指定します。09:00（直近の今日/明日）、1d 15:00（明日 15:00）、2d 09:00（明後日 09:00）に対応し、「1日 15:00」の形式も使えます。空欄の場合は既定の明日 10:00、明日 17:00、明後日 17:00 を使います。", "쉼표로 구분합니다. 09:00(가장 가까운 오늘/내일), 1d 15:00(내일 15:00), 2d 09:00(모레 09:00)을 지원하며 '1일 15:00' 형식도 가능합니다. 비워 두면 기본 내일 10:00, 내일 17:00, 모레 17:00을 사용합니다."],
             ["MenuExportMarkdown"] = ["导出为 Markdown…", "Export as Markdown…", "Markdown として書き出し…", "Markdown로 내보내기…"]
         };
 

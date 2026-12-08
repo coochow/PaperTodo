@@ -178,7 +178,17 @@ internal sealed partial class SkinBorder : PaperChromeBorder
 
     protected override void OnRender(DrawingContext dc)
     {
-        RenderSurface(dc);
+        // Custom patch (dev branch): fade only the painted surface, never child content.
+        var pushed = TryPushSurfaceOpacity(dc);
+        try
+        {
+            RenderSurface(dc);
+        }
+        finally
+        {
+            PopSurfaceOpacity(dc, pushed);
+        }
+
         // Notify only after THIS surface recorded an opaque fallback drawing. A
         // generic Rendering event can belong to another HWND. The adapter queues
         // its native handoff after this WPF render operation, never inside paint.

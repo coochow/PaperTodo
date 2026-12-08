@@ -468,6 +468,31 @@ public sealed class StateStore
                 paper.DeepCapsuleExpandedDpiScale = null;
             }
 
+            // Custom patch (dev branch): migrate the legacy 0-sentinel per-paper opacity
+            // into the nullable paper channel so 0% becomes a real value.
+            if (paper.PersistentPaperOpacityLevel is null &&
+                paper.PersistentOpacityLevel > 0)
+            {
+                paper.PersistentPaperOpacityLevel =
+                    ExperimentalOpacityLevels.NormalizePaper(
+                        paper.PersistentOpacityLevel,
+                        ExperimentalOpacityLevels.DefaultPersistentPaper);
+            }
+            if (paper.PersistentPaperOpacityLevel is { } paperOpacity)
+            {
+                paper.PersistentPaperOpacityLevel =
+                    ExperimentalOpacityLevels.NormalizePaper(
+                        paperOpacity,
+                        ExperimentalOpacityLevels.DefaultPersistentPaper);
+            }
+            if (paper.PersistentTextOpacityLevel is { } textOpacity)
+            {
+                paper.PersistentTextOpacityLevel =
+                    ExperimentalOpacityLevels.NormalizePaper(
+                        textOpacity,
+                        ExperimentalOpacityLevels.DefaultPersistentPaper);
+            }
+
             foreach (var item in paper.Items)
             {
                 item.Text ??= "";
@@ -570,7 +595,7 @@ public sealed class StateStore
         state.UiFontPreset = UiFontPresets.Normalize(state.UiFontPreset);
         state.TextRenderingProfile = TextRenderingProfiles.Normalize(state.TextRenderingProfile);
         state.ImageReferenceTextMode = ImageReferenceTextModes.Normalize(state.ImageReferenceTextMode);
-        state.ExperimentalInactivePaperOpacityLevel = ExperimentalOpacityLevels.Normalize(
+        state.ExperimentalInactivePaperOpacityLevel = ExperimentalOpacityLevels.NormalizePaper(
             state.ExperimentalInactivePaperOpacityLevel,
             ExperimentalOpacityLevels.DefaultInactivePaper);
         state.ExperimentalRestingCapsuleOpacityLevel = ExperimentalOpacityLevels.Normalize(
@@ -585,6 +610,12 @@ public sealed class StateStore
         state.ExperimentalTodoReminderQuickMinutes =
             ExperimentalTodoReminderOptions.NormalizeQuickMinutes(
                 state.ExperimentalTodoReminderQuickMinutes);
+        state.ExperimentalTodoReminderRelativePresets =
+            TodoReminderPresets.NormalizeRelativeSetting(
+                state.ExperimentalTodoReminderRelativePresets);
+        state.ExperimentalTodoReminderAbsolutePresets =
+            TodoReminderPresets.NormalizeAbsoluteSetting(
+                state.ExperimentalTodoReminderAbsolutePresets);
         state.ExperimentalTodoReminderSound =
             TodoReminderSoundOptions.Normalize(
                 state.ExperimentalTodoReminderSound);

@@ -25,6 +25,7 @@ internal sealed class NativeMicaBackdrop : IDisposable
     private readonly INativeMicaApi _native;
     private readonly WindowChrome _windowChrome;
     private readonly DependencyPropertyDescriptor _opacity;
+    private readonly DependencyPropertyDescriptor _surfaceOpacity;
     private HwndSource? _source;
     private Border? _observedChrome;
     private readonly record struct NativeRequest(bool Requested, bool Dark, bool Eligible, bool Rounded,
@@ -123,6 +124,11 @@ internal sealed class NativeMicaBackdrop : IDisposable
         WindowChrome.SetWindowChrome(window, _windowChrome);
         _opacity = DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, typeof(UIElement));
         _opacity.AddValueChanged(window, OnOpacityChanged);
+        // Custom patch (dev branch): surface-only transparency keeps element opacity at 1,
+        // so the native backdrop must also stand down when the painted surface fades.
+        _surfaceOpacity = DependencyPropertyDescriptor.FromProperty(
+            PaperChromeBorder.SurfaceOpacityProperty,
+            typeof(PaperChromeBorder));
         window.SourceInitialized += OnSourceInitialized;
         window.ContentRendered += OnContentRendered;
         window.IsVisibleChanged += OnVisibilityChanged;
@@ -170,8 +176,10 @@ internal sealed class NativeMicaBackdrop : IDisposable
             return;
         }
 
+        var surfaceOpaque = chrome is not PaperChromeBorder paperChrome ||
+            paperChrome.SurfaceOpacity >= 1;
         var eligible = _canPresent() && _window.Opacity >= 1 && chrome.Opacity >= 1 &&
-            !_native.IsLayered(_source.Handle) && chrome.IsVisible &&
+            surfaceOpaque && !_native.IsLayered(_source.Handle) && chrome.IsVisible &&
             _window.WindowState != WindowState.Minimized;
         var rounded = chrome.CornerRadius.TopLeft > 0 && _window.WindowState != WindowState.Maximized;
         var edge = ((SolidColorBrush)Theme.PaperBorderBrush).Color;
@@ -346,12 +354,20 @@ internal sealed class NativeMicaBackdrop : IDisposable
         if (_observedChrome != null)
         {
             _opacity.RemoveValueChanged(_observedChrome, OnOpacityChanged);
+            if (_observedChrome is PaperChromeBorder previousPaperChrome)
+            {
+                _surfaceOpacity.RemoveValueChanged(previousPaperChrome, OnOpacityChanged);
+            }
             _observedChrome.IsVisibleChanged -= OnVisibilityChanged;
         }
         _observedChrome = chrome;
         if (chrome != null)
         {
             _opacity.AddValueChanged(chrome, OnOpacityChanged);
+            if (chrome is PaperChromeBorder paperChrome)
+            {
+                _surfaceOpacity.AddValueChanged(paperChrome, OnOpacityChanged);
+            }
             chrome.IsVisibleChanged += OnVisibilityChanged;
         }
         // Settings rebuild their root; the replacement must receive the actual surface.
@@ -367,7 +383,10 @@ internal sealed class NativeMicaBackdrop : IDisposable
         Refresh(_requested, _dark);
         // WPF can remove its temporary WS_EX_LAYERED flag after the DP callback.
         // Refresh only at the boundary, never poll or write native attributes every frame.
-        if (_window.Opacity >= 1 && (_observedChrome?.Opacity ?? 1) >= 1) QueueRefresh();
+        var surfaceOpaque = _observedChrome is not PaperChromeBorder paperChrome ||
+            paperChrome.SurfaceOpacity >= 1;
+        if (_window.Opacity >= 1 && (_observedChrome?.Opacity ?? 1) >= 1 && surfaceOpaque)
+            QueueRefresh();
     }
     private void OnClosed(object? sender, EventArgs e) => Dispose();
 
@@ -415,6 +434,10 @@ internal sealed class NativeMicaBackdrop : IDisposable
         if (_observedChrome != null)
         {
             _opacity.RemoveValueChanged(_observedChrome, OnOpacityChanged);
+            if (_observedChrome is PaperChromeBorder paperChrome)
+            {
+                _surfaceOpacity.RemoveValueChanged(paperChrome, OnOpacityChanged);
+            }
             _observedChrome.IsVisibleChanged -= OnVisibilityChanged;
         }
         if (_source != null && !_source.IsDisposed)

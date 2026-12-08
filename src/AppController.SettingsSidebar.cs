@@ -94,7 +94,14 @@ public sealed partial class AppController
             RefreshSettingsRegions("general.todos");
             return;
         }
-        if (id == "note.external_extension") return; // The live editor is synchronized by its effect.
+        if (id is "note.external_extension" or
+            "todo.reminder_relative_presets" or
+            "todo.reminder_absolute_presets")
+        {
+            // The live editors own their text; rebuilding the region mid-commit would
+            // steal focus and discard the caret.
+            return;
+        }
         var region = id switch
         {
             "appearance.animations" or "appearance.fast_animations" or

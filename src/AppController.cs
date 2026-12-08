@@ -774,36 +774,70 @@ public sealed partial class AppController : IDisposable
         MarkDirty();
     }
 
-    // Custom patch (dev branch): per-paper persistent opacity (Shift+wheel target).
-    // A paper tuned individually keeps its own level; the global setting stays the
-    // default for untouched papers. Auto-enables the feature flag on first use and
-    // snaps the global default to fully OPAQUE (1.0) in the same breath — otherwise
-    // the upstream 0.7 default would make every untouched paper (including ones the
-    // flag-enable broadcast reaches, and every newly created paper) jump to 70%
-    // translucent the moment anyone wheels once.
+    // Custom patch (dev branch): per-paper persistent opacity. Shift+wheel tunes paper
+    // and text together; Alt+wheel tunes the paper surface only. A tuned paper keeps its
+    // own levels; the global settings stay the default for untouched papers. The first
+    // wheel use auto-enables the feature and snaps the global defaults to fully OPAQUE
+    // (1.0) in the same breath, otherwise untouched papers would jump to 70% translucent.
     internal void SetPaperPersistentOpacity(PaperData paper, double opacity)
     {
-        var normalized = ExperimentalOpacityLevels.Normalize(
+        var normalized = ExperimentalOpacityLevels.NormalizePaper(
             opacity,
             ExperimentalOpacityLevels.DefaultPersistentPaper);
-        if (Math.Abs(paper.PersistentOpacityLevel - normalized) < 0.001)
+        UpdatePaperPersistentOpacity(paper, normalized, normalized, updateText: true);
+    }
+
+    internal void SetPaperSurfacePersistentOpacity(PaperData paper, double opacity)
+    {
+        var normalized = ExperimentalOpacityLevels.NormalizePaper(
+            opacity,
+            ExperimentalOpacityLevels.DefaultPersistentPaper);
+        // Alt+wheel splits this paper: freeze the text at its current effective level
+        // and move only the paper surface. Shift+wheel later re-joins them.
+        var currentText = paper.PersistentTextOpacityLevel ??
+            (State.ExperimentalPersistentPaperOpacitySeparate
+                ? State.ExperimentalPersistentPaperTextOpacityLevel
+                : paper.PersistentPaperOpacityLevel ??
+                    State.ExperimentalPersistentPaperOpacityLevel);
+        UpdatePaperPersistentOpacity(
+            paper,
+            normalized,
+            ExperimentalOpacityLevels.NormalizePaper(
+                currentText,
+                ExperimentalOpacityLevels.DefaultPersistentPaper),
+            updateText: true);
+    }
+
+    private void UpdatePaperPersistentOpacity(
+        PaperData paper,
+        double paperOpacity,
+        double? textOpacity,
+        bool updateText)
+    {
+        var paperChanged = paper.PersistentPaperOpacityLevel is not { } currentPaper ||
+            Math.Abs(currentPaper - paperOpacity) >= 0.001;
+        var textChanged = updateText &&
+            (paper.PersistentTextOpacityLevel is not { } currentText ||
+             Math.Abs(currentText - (textOpacity ?? 0)) >= 0.001);
+        if (!paperChanged && !textChanged)
         {
             return;
         }
 
-        paper.PersistentOpacityLevel = normalized;
+        paper.PersistentPaperOpacityLevel = paperOpacity;
+        if (updateText)
+        {
+            paper.PersistentTextOpacityLevel = textOpacity;
+        }
+        // Keep the legacy field useful for downgrades; 0 still means "follow global".
+        paper.PersistentOpacityLevel = paperOpacity;
         if (!State.ExperimentalPersistentPaperOpacity)
         {
             ToggleExperimentalPersistentPaperOpacity();
-            if (Math.Abs(
-                    State.ExperimentalPersistentPaperOpacityLevel - 1.0) < 0.001)
-            {
-                State.ExperimentalPersistentPaperOpacityLevel = 1.0;
-            }
-            else
-            {
-                SetExperimentalPersistentPaperOpacityLevelFromPaper(1.0);
-            }
+            State.ExperimentalPersistentPaperOpacityLevel = 1.0;
+            State.ExperimentalPersistentPaperTextOpacityLevel = 1.0;
+            SetExperimentalPersistentPaperOpacityLevelFromPaper(1.0);
+            SetExperimentalPersistentPaperTextOpacityLevelFromPaper(1.0);
         }
         if (_windows.TryGetValue(paper.Id, out var window))
         {

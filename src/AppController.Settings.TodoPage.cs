@@ -138,6 +138,9 @@ public sealed partial class AppController
         State.ExperimentalTodoReminderShowButton = true;
         State.ExperimentalTodoReminderQuickMinutes =
             ExperimentalTodoReminderOptions.DefaultQuickMinutes;
+        // Custom patch (dev branch): empty preset lists restore the upstream menu.
+        State.ExperimentalTodoReminderRelativePresets = "";
+        State.ExperimentalTodoReminderAbsolutePresets = "";
         // Custom patch (dev branch): restore to the fork defaults (enabled).
         State.ExperimentalTodoReminderSoundEnabled = true;
         State.ExperimentalTodoReminderSound =

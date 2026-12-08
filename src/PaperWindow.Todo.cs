@@ -1413,6 +1413,12 @@ public sealed partial class PaperWindow
             return;
         }
 
+        // Custom patch (dev branch): Ctrl+Enter inserts a new todo above this row.
+        if (TryHandleCustomTodoInsertAbove(e, item))
+        {
+            return;
+        }
+
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Shift)
         {
             // Keep the native TextBox undo/redo path and honor the existing text limit.

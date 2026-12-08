@@ -237,21 +237,31 @@ public static class OverallFontScales
 
 public static class ExperimentalOpacityLevels
 {
+    // Capsule surfaces keep the upstream 30% floor. Paper surfaces use the separate
+    // paper floor below: 0% is a real value (text can remain visible on its own layer).
     public const double Minimum = 0.3;
+    public const double MinimumPaper = 0.0;
     public const double Maximum = 1.0;
     public const double Step = 0.05;
     public const double DefaultInactivePaper = 0.7;
     public const double DefaultRestingCapsule = 0.6;
     public const double DefaultPersistentPaper = 0.7;
 
-    public static double Normalize(double opacity, double fallback)
+    public static double Normalize(double opacity, double fallback) =>
+        Normalize(opacity, fallback, Minimum);
+
+    // Custom patch (dev branch): paper and text opacity accept 0%.
+    public static double NormalizePaper(double opacity, double fallback) =>
+        Normalize(opacity, fallback, MinimumPaper);
+
+    private static double Normalize(double opacity, double fallback, double minimum)
     {
         if (double.IsNaN(opacity) || double.IsInfinity(opacity))
         {
             opacity = fallback;
         }
 
-        var clamped = Math.Clamp(opacity, Minimum, Maximum);
+        var clamped = Math.Clamp(opacity, minimum, Maximum);
         return Math.Round(
             Math.Round(clamped / Step, MidpointRounding.AwayFromZero) * Step,
             2,
@@ -556,6 +566,11 @@ public sealed class AppState
     public bool ExperimentalPersistentPaperOpacity { get; set; }
     public double ExperimentalPersistentPaperOpacityLevel { get; set; } =
         ExperimentalOpacityLevels.DefaultPersistentPaper;
+    // Custom patch (dev branch): separate paper/text persistent opacity. Combined mode
+    // ignores the text level and applies the paper level to both layers.
+    public bool ExperimentalPersistentPaperOpacitySeparate { get; set; }
+    public double ExperimentalPersistentPaperTextOpacityLevel { get; set; } =
+        ExperimentalOpacityLevels.DefaultPersistentPaper;
     public bool ExperimentalRestingCapsuleOpacity { get; set; }
     public double ExperimentalRestingCapsuleOpacityLevel { get; set; } =
         ExperimentalOpacityLevels.DefaultRestingCapsule;
@@ -578,6 +593,10 @@ public sealed class AppState
     public bool ExperimentalTodoReminderShowButton { get; set; } = true;
     public int ExperimentalTodoReminderQuickMinutes { get; set; } =
         ExperimentalTodoReminderOptions.DefaultQuickMinutes;
+    // Custom patch (dev branch): user-configurable relative/absolute reminder presets.
+    // Empty strings keep the upstream quick-minute and today-evening/tomorrow-morning menus.
+    public string ExperimentalTodoReminderRelativePresets { get; set; } = "";
+    public string ExperimentalTodoReminderAbsolutePresets { get; set; } = "";
     // Custom patch (dev branch): reminder sound on by default — reminders double as
     // alarms in this fork.
     public bool ExperimentalTodoReminderSoundEnabled { get; set; } = true;
@@ -659,6 +678,14 @@ public sealed class PaperData
     // Shift+wheel tunes this paper, its value wins over the global default.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public double PersistentOpacityLevel { get; set; } = 0;
+
+    // Custom patch (dev branch): nullable per-paper paper/text levels. Null follows the
+    // global setting, so a real 0% no longer collides with the legacy 0 sentinel.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PersistentPaperOpacityLevel { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? PersistentTextOpacityLevel { get; set; }
 
     // Custom patch (dev branch): immersive editing — the whole top bar (title +
     // action buttons) is hidden while the paper stays expanded and interactive.

@@ -17,6 +17,12 @@ public sealed partial class AppController
             State.ExperimentalShortcutOpacityLevel,
             0.35);
 
+    // Custom patch (dev branch): papers may fade to 0%, capsules keep the 30% floor.
+    internal double AdvancedShortcutPaperOpacity =>
+        ExperimentalOpacityLevels.NormalizePaper(
+            State.ExperimentalShortcutOpacityLevel,
+            0.35);
+
     internal bool IsAdvancedPaperTransparent(PaperData paper) =>
         _advancedTransparentPaperIds.Contains(paper.Id);
 

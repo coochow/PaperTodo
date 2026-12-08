@@ -14,6 +14,7 @@ internal static class TodoReminderDialog
         Window owner,
         DateTimeOffset initialValue,
         bool animate,
+        Action? openPresetSettings,
         out DateTimeOffset reminderAt)
     {
         reminderAt = default;
@@ -219,14 +220,39 @@ internal static class TodoReminderDialog
             result = candidate;
             dialog.DialogResult = true;
         };
-        var actions = new StackPanel
+        // Custom patch (dev branch): a bottom-left shortcut to the common-time presets.
+        var openPresets = false;
+        var configurePresets = TodoReminderDialogControls.Button(
+            Strings.Get("TodoReminderConfigurePresets"),
+            compact: true);
+        configurePresets.HorizontalAlignment = HorizontalAlignment.Left;
+        configurePresets.Margin = new Thickness(0, 14, 0, 0);
+        configurePresets.Click += (_, _) =>
+        {
+            openPresets = true;
+            dialog.DialogResult = false;
+        };
+        var confirmActions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 14, 0, 0)
         };
-        actions.Children.Add(cancel);
-        actions.Children.Add(confirm);
+        confirmActions.Children.Add(cancel);
+        confirmActions.Children.Add(confirm);
+        var actions = new Grid();
+        actions.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(1, GridUnitType.Star)
+        });
+        actions.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = GridLength.Auto
+        });
+        Grid.SetColumn(configurePresets, 0);
+        Grid.SetColumn(confirmActions, 1);
+        actions.Children.Add(configurePresets);
+        actions.Children.Add(confirmActions);
         content.Children.Add(actions);
 
         previousDay.Click += (_, _) => AdjustDays(-1);
@@ -260,7 +286,14 @@ internal static class TodoReminderDialog
                 AnimationHelper.FadeIn(root, duration: 110);
         }
 
-        if (dialog.ShowDialog() == true && result.HasValue)
+        var accepted = dialog.ShowDialog() == true;
+        if (openPresets)
+        {
+            openPresetSettings?.Invoke();
+            return false;
+        }
+
+        if (accepted && result.HasValue)
         {
             reminderAt = result.Value;
             return true;

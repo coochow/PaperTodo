@@ -35,6 +35,9 @@ public sealed partial class AppController
     private SettingsPage _settingsPage;
     private ScrollViewer? _settingsPageScrollViewer;
     private SettingsPage? _settingsPageScrollViewerPage;
+    // Custom patch (dev branch): anchor for the todo-reminder preset card, used by the
+    // custom reminder dialog's "configure common times" shortcut.
+    private ContentPresenter? _settingsTodoReminderRegionHost;
     private Window? _settingsWindow;
     private DispatcherTimer? _settingsStartupRefreshTimer;
     private bool? _settingsStartupEnabledSnapshot;
@@ -205,7 +208,28 @@ public sealed partial class AppController
         SetSettingFromUi("focus.inactive_opacity_enabled", !State.ExperimentalInactivePaperOpacity);
 
     private void SetExperimentalInactivePaperOpacityLevel(double opacity) =>
-        SetSettingFromUi("focus.inactive_opacity", ExperimentalOpacityLevels.Normalize( opacity, ExperimentalOpacityLevels.DefaultInactivePaper));
+        SetSettingFromUi("focus.inactive_opacity", ExperimentalOpacityLevels.NormalizePaper( opacity, ExperimentalOpacityLevels.DefaultInactivePaper));
+
+    // Custom patch (dev branch): paper opacity may reach 0% and text has its own level.
+    private void SetExperimentalPersistentPaperTextOpacityLevel(double opacity) =>
+        SetSettingFromUi("focus.persistent_paper_text_opacity", ExperimentalOpacityLevels.NormalizePaper( opacity, ExperimentalOpacityLevels.DefaultPersistentPaper));
+
+    internal void SetExperimentalPersistentPaperTextOpacityLevelFromPaper(double opacity) =>
+        SetSettingFromUi("focus.persistent_paper_text_opacity", ExperimentalOpacityLevels.NormalizePaper( opacity, ExperimentalOpacityLevels.DefaultPersistentPaper));
+
+    private void ToggleExperimentalPersistentPaperOpacitySeparate()
+    {
+        var enable = !State.ExperimentalPersistentPaperOpacitySeparate;
+        if (enable)
+        {
+            // Starting from a split view must not change the current appearance.
+            State.ExperimentalPersistentPaperTextOpacityLevel =
+                ExperimentalOpacityLevels.NormalizePaper(
+                    State.ExperimentalPersistentPaperOpacityLevel,
+                    ExperimentalOpacityLevels.DefaultPersistentPaper);
+        }
+        SetSettingFromUi("focus.persistent_paper_opacity_separate", enable);
+    }
 
     // Custom patch (dev branch): internal for the Shift+wheel paper-window caller
     // (auto-enable persistent opacity on first wheel use).
@@ -213,7 +237,7 @@ public sealed partial class AppController
         SetSettingFromUi("focus.persistent_paper_opacity_enabled", !State.ExperimentalPersistentPaperOpacity);
 
     private void SetExperimentalPersistentPaperOpacityLevel(double opacity) =>
-        SetSettingFromUi("focus.persistent_paper_opacity", ExperimentalOpacityLevels.Normalize( opacity, ExperimentalOpacityLevels.DefaultPersistentPaper));
+        SetSettingFromUi("focus.persistent_paper_opacity", ExperimentalOpacityLevels.NormalizePaper( opacity, ExperimentalOpacityLevels.DefaultPersistentPaper));
 
     // Custom patch (dev branch): entry points for the top-bar quick opacity slider
     // and the Alt/Shift+wheel whole-window opacity tuning.
@@ -221,7 +245,7 @@ public sealed partial class AppController
         SetSettingFromUi("focus.persistent_paper_opacity_enabled", enabled);
 
     internal void SetExperimentalPersistentPaperOpacityLevelFromPaper(double opacity) =>
-        SetSettingFromUi("focus.persistent_paper_opacity", ExperimentalOpacityLevels.Normalize( opacity, ExperimentalOpacityLevels.DefaultPersistentPaper));
+        SetSettingFromUi("focus.persistent_paper_opacity", ExperimentalOpacityLevels.NormalizePaper( opacity, ExperimentalOpacityLevels.DefaultPersistentPaper));
 
     private void ToggleExperimentalRestingCapsuleOpacity() =>
         SetSettingFromUi("focus.capsule_opacity_enabled", !State.ExperimentalRestingCapsuleOpacity);
@@ -551,6 +575,26 @@ public sealed partial class AppController
         ShowSettingsWindow();
     }
 
+    // Custom patch (dev branch): jump from the custom reminder dialog to the todo
+    // reminder preset fields and scroll them into view.
+    internal void OpenTodoReminderPresetSettings()
+    {
+        ShowSettingsWindow(SettingsPage.Todo);
+        _settingsWindow?.Dispatcher.BeginInvoke(
+            (Action)(() =>
+            {
+                if (_settingsTodoReminderRegionHost is { IsLoaded: true } host)
+                {
+                    host.BringIntoView();
+                }
+                else if (_settingsTodoReminderRegionHost is { } pending)
+                {
+                    pending.Loaded += (_, _) => pending.BringIntoView();
+                }
+            }),
+            DispatcherPriority.ContextIdle);
+    }
+
     private void ShowSettingsWindow()
     {
         ShowSettingsWindow(SettingsPage.General);
@@ -640,6 +684,7 @@ public sealed partial class AppController
             _settingsCapsuleCollapseAllCheckBox = null;
             _settingsPageScrollViewer = null;
             _settingsPageScrollViewerPage = null;
+            _settingsTodoReminderRegionHost = null;
             _settingsPageScrollOffsets.Clear();
             _settingsPage = SettingsPage.General;
             _settingsRegionRefreshers.Clear();
@@ -842,6 +887,28 @@ public sealed partial class AppController
                 State.ExperimentalPersistentPaperOpacity),
             editorWidth: 112,
             topMargin: 4));
+
+        // Custom patch (dev branch): optional split paper/text opacity control.
+        var persistentOpacityOptions = new StackPanel
+        {
+            Margin = new Thickness(22, 1, 0, 0),
+            IsEnabled = State.ExperimentalPersistentPaperOpacity,
+            Opacity = State.ExperimentalPersistentPaperOpacity ? 1.0 : 0.55
+        };
+        persistentOpacityOptions.Children.Add(SettingsToggle(
+            Strings.Get("LabsPersistentOpacitySeparate"),
+            State.ExperimentalPersistentPaperOpacitySeparate,
+            ToggleExperimentalPersistentPaperOpacitySeparate));
+        persistentOpacityOptions.Children.Add(CompactSettingsField(
+            Strings.Get("LabsPersistentTextOpacityLevel"),
+            CreateLabsPercentageStepper(
+                () => State.ExperimentalPersistentPaperTextOpacityLevel,
+                SetExperimentalPersistentPaperTextOpacityLevel,
+                State.ExperimentalPersistentPaperOpacity &&
+                    State.ExperimentalPersistentPaperOpacitySeparate),
+            editorWidth: 112,
+            topMargin: 3));
+        content.Children.Add(persistentOpacityOptions);
 
         content.Children.Add(SettingsFieldLabel(
             Strings.Get("LabsFocusRestingGroup"),
@@ -1322,6 +1389,20 @@ public sealed partial class AppController
             editorWidth: 132,
             topMargin: 7));
 
+        // Custom patch (dev branch): configurable relative and absolute reminder presets.
+        content.Children.Add(CompactSettingsField(
+            Strings.Get("LabsTodoReminderRelativePresets"),
+            CreateTodoReminderPresetEditor(relative: true),
+            editorWidth: 210,
+            tipKey: "TipLabsTodoReminderRelativePresets",
+            topMargin: 7));
+        content.Children.Add(CompactSettingsField(
+            Strings.Get("LabsTodoReminderAbsolutePresets"),
+            CreateTodoReminderPresetEditor(relative: false),
+            editorWidth: 210,
+            tipKey: "TipLabsTodoReminderAbsolutePresets",
+            topMargin: 7));
+
         var soundSelector = CreateTodoReminderSoundSelector();
         soundSelector.IsEnabled =
             State.ExperimentalTodoReminders &&
@@ -1413,6 +1494,68 @@ public sealed partial class AppController
             ExperimentalTodoReminderOptions.QuickMinutesStep));
         container.Child = grid;
         return container;
+    }
+
+    // Custom patch (dev branch): reminder presets are edited as a compact comma-separated
+    // list. Invalid entries are dropped by the shared parser; the box shows the
+    // normalized value after commit.
+    private UIElement CreateTodoReminderPresetEditor(bool relative)
+    {
+        var isEnabled = State.ExperimentalTodoReminders;
+        var textBox = new TextBox
+        {
+            Text = relative
+                ? State.ExperimentalTodoReminderRelativePresets
+                : State.ExperimentalTodoReminderAbsolutePresets,
+            FontSize = AppTypography.Scale(12),
+            Height = AppTypography.FitChrome(28),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Style = BuildSettingsTextBoxStyle(),
+            IsEnabled = isEnabled,
+            Opacity = isEnabled ? 1.0 : 0.55
+        };
+
+        string Normalize(string value) => relative
+            ? TodoReminderPresets.NormalizeRelativeSetting(value)
+            : TodoReminderPresets.NormalizeAbsoluteSetting(value);
+
+        void Commit()
+        {
+            var normalized = Normalize(textBox.Text);
+            if (textBox.Text != normalized)
+            {
+                textBox.Text = normalized;
+                textBox.CaretIndex = textBox.Text.Length;
+            }
+
+            SetSettingFromUi(
+                relative
+                    ? "todo.reminder_relative_presets"
+                    : "todo.reminder_absolute_presets",
+                normalized);
+        }
+
+        textBox.GotKeyboardFocus += (_, _) => textBox.SelectAll();
+        textBox.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                Commit();
+                Keyboard.ClearFocus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                textBox.Text = relative
+                    ? State.ExperimentalTodoReminderRelativePresets
+                    : State.ExperimentalTodoReminderAbsolutePresets;
+                Keyboard.ClearFocus();
+                e.Handled = true;
+            }
+        };
+        textBox.LostKeyboardFocus += (_, _) => Commit();
+        return textBox;
     }
 
     private UIElement CreateTodoReminderSoundSelector()
@@ -1638,6 +1781,9 @@ public sealed partial class AppController
             ExperimentalOpacityLevels.DefaultInactivePaper;
         State.ExperimentalPersistentPaperOpacity = false;
         State.ExperimentalPersistentPaperOpacityLevel =
+            ExperimentalOpacityLevels.DefaultPersistentPaper;
+        State.ExperimentalPersistentPaperOpacitySeparate = false;
+        State.ExperimentalPersistentPaperTextOpacityLevel =
             ExperimentalOpacityLevels.DefaultPersistentPaper;
         State.ExperimentalRestingCapsuleOpacity = false;
         State.ExperimentalRestingCapsuleOpacityLevel =
@@ -2168,6 +2314,11 @@ public sealed partial class AppController
         {
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        // Custom patch (dev branch): remember the reminder card for the dialog shortcut.
+        if (key == "labs.reminders")
+        {
+            _settingsTodoReminderRegionHost = host;
+        }
         void Refresh() => host.Content = build();
         _settingsRegionRefreshers[key] = Refresh;
         Refresh();

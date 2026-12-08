@@ -61,6 +61,28 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--presentation-fixture") return RunPresentationFixture(args[1]);
+        if (args is ["--todo-reminder-presets"] or ["--paper-opacity"])
+        {
+            try
+            {
+                if (args[0] == "--todo-reminder-presets")
+                {
+                    TodoReminderPresetBehavior();
+                    Console.WriteLine($"Todo reminder presets: {_checks} checks passed.");
+                }
+                else
+                {
+                    PaperOpacityBehavior();
+                    Console.WriteLine($"Paper opacity: {_checks} checks passed.");
+                }
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                return 1;
+            }
+        }
         _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
@@ -69,9 +91,12 @@ internal static partial class Program
             CatalogBehavior();
             TopBarShortcutBehavior();
             TodoMoveBehavior();
+            TodoReminderPresetBehavior();
+            PaperOpacityBehavior();
             AdapterBehavior();
             SharedUiSettingBehavior();
             SettingsEditorBehavior();
+            ReminderPresetEditorBehavior();
             PostCommitFailureDoesNotReplay();
             Pump(PipeAndUnlinkBehavior());
             WebBridges();
@@ -84,7 +109,9 @@ internal static partial class Program
 
     private static void TopBarShortcutBehavior()
     {
-        var state = new AppState();
+        // Fork default (P15) pins all four; this ordering fixture starts from the
+        // upstream one-pinned layout so its assertions stay independent of that default.
+        var state = new AppState { TopBarPinnedCount = 1 };
         Check(PaperTopBarShortcuts.Pinned(state).SequenceEqual(
                   [PaperTopBarShortcuts.Association]) &&
               PaperTopBarShortcuts.Menu(state).SequenceEqual(
@@ -383,14 +410,20 @@ internal static partial class Program
         var paper = new PaperData { Type = PaperTypes.Todo, Title = "abcdef", Items = [new PaperItem { Text = "done", Done = true, Order = 0 }, new PaperItem { Text = "open", Order = 1 }] };
         c.State.Papers.Add(paper);
         Throws<PaperSettingsException>(() => service.Set("title.max_length", Json(2)), "save_failed");
-        Check(paper.Title == "abcdef" && c.State.MaxTitleLength == 6, "Failed title limit changes do not truncate user data.");
+        Check(paper.Title == "abcdef" &&
+              c.State.MaxTitleLength == PaperTitles.DefaultMaxTitleLength,
+            "Failed title limit changes do not truncate user data.");
+        // Custom patch (dev branch): the fork defaults this policy to true, so seed the
+        // upstream default first or the failing set would be a no-op and never save.
+        c.State.AutoMoveCompletedTodosToBottom = false;
         Throws<PaperSettingsException>(() => service.Set("todo.move_completed_to_bottom", Json(true)), "save_failed");
         Check(paper.Items[0].Done && paper.Items[0].Order == 0 && !c.State.AutoMoveCompletedTodosToBottom, "Failed reorder restores items and order.");
         success = true;
         service.Set("todo.move_completed_to_bottom", Json(true));
         Check(!paper.Items[0].Done && paper.Items[0].Order == 0 && paper.Items[1].Order == 1, "Completed group is reordered just like Settings UI.");
         service.Set("title.max_length", Json(2));
-        Check(paper.Title == "ab", "Successful max length applies existing title semantics.");
+        // P3 counts full-width equivalents: a 2-unit budget keeps four half-width chars.
+        Check(paper.Title == "abcd", "Successful max length applies existing title semantics.");
     }
 
     private static void TodoMoveBehavior()

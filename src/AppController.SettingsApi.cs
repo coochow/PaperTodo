@@ -38,7 +38,7 @@ public sealed partial class AppController
                 Value = JsonSerializer.SerializeToElement(get()), Writable = true,
                 RequiresRestart = requiresRestart, Description = description,
                 Min = minimum, Max = maximum, Step = step,
-                MaxLength = kind == "string" ? (id == "note.external_extension" ? 32 : 128) : null,
+                MaxLength = kind == "string" ? SettingStringMaxLength(id) : null,
                 Options = Array.AsReadOnly(options ?? [])
             },
             Read = () => JsonSerializer.SerializeToElement(get()),
@@ -47,6 +47,14 @@ public sealed partial class AppController
             IsNoOp = isNoOp is null ? null : value => isNoOp(value.Deserialize<T>()!)
         };
     }
+
+    private static int SettingStringMaxLength(string id) => id switch
+    {
+        "note.external_extension" => 32,
+        // Custom patch (dev branch): reminder preset lists need room for up to eight entries.
+        "todo.reminder_relative_presets" or "todo.reminder_absolute_presets" => 512,
+        _ => 128
+    };
 
     private static JsonElement ValidatePublicSetting(JsonElement value, string kind,
         IReadOnlySet<string>? options, double? minimum, double? maximum, double? step, string id)
@@ -73,7 +81,8 @@ public sealed partial class AppController
             case "string":
                 if (value.ValueKind != JsonValueKind.String) throw Invalid();
                 var text = value.GetString()!;
-                if (text.Length > 128 || (options != null && !options.Contains(text))) throw Invalid();
+                if (text.Length > SettingStringMaxLength(id) ||
+                    (options != null && !options.Contains(text))) throw Invalid();
                 if (id == "note.external_extension")
                 {
                     var extension = text.Trim();

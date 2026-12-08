@@ -289,4 +289,54 @@ public sealed partial class PaperWindow
         box.Select(block.Start + block.Replacement.Length, 0);
     }
 
+    // ---------- Ctrl+Enter: insert a todo above the current row ----------
+    // Upstream Enter always appends after the current todo, regardless of caret
+    // position, so the first row can never get a new predecessor from the keyboard.
+    // Ctrl+Enter mirrors Enter with an insert-before placement and is unbound
+    // everywhere else, so it costs no existing shortcut. Undo, focus and completed
+    // ordering reuse the same helpers as AddItemAfter.
+    internal bool TryHandleCustomTodoInsertAbove(KeyEventArgs e, PaperItem item)
+    {
+        if (e.Key != Key.Enter ||
+            Keyboard.Modifiers != ModifierKeys.Control)
+        {
+            return false;
+        }
+
+        var newItem = AddTodoItemBefore(item, "");
+        _pendingFocusItemId = newItem.Id;
+        ReconcileTodoRows(focusItemId: newItem.Id);
+        e.Handled = true;
+        return true;
+    }
+
+    private PaperItem AddTodoItemBefore(PaperItem before, string text)
+    {
+        PushUndoSnapshot();
+        var ordered = OrderedItems().ToList();
+        var index = ordered.FindIndex(candidate =>
+            string.Equals(candidate.Id, before.Id, StringComparison.Ordinal));
+        if (index < 0)
+        {
+            index = 0;
+        }
+
+        var newItem = new PaperItem
+        {
+            Text = text,
+            Done = false
+        };
+
+        ordered.Insert(index, newItem);
+        _paper.Items = ordered;
+        NormalizeTodoItems();
+        NormalizeOrders();
+        TodoRules.ApplyCompletedOrdering(
+            _paper.Items,
+            _controller.State.AutoMoveCompletedTodosToBottom);
+        _controller.MarkDirty();
+
+        return newItem;
+    }
+
 }

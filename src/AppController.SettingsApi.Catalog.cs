@@ -310,7 +310,9 @@ public sealed partial class AppController
             SettingEffects.Titles,
             title: Strings.Get("SettingsMaxTitleLength"),
             minimum: 2,
-            maximum: 20,
+            // Custom patch (dev branch): P3 raised the fork default/limit to 32 full-width
+            // equivalents; the public catalog must accept its own default.
+            maximum: PaperTitles.MaxConfigurableTitleLength,
             step: 1,
             description: "Existing custom titles are shortened to this Unicode text-element limit.");
         yield return DefineSetting<int>("capsule.title_measure_limit",
@@ -379,7 +381,8 @@ public sealed partial class AppController
             value => State.ExperimentalInactivePaperOpacityLevel = value,
             SettingEffects.Opacity,
             title: Strings.Get("LabsInactivePaperOpacityLevel"),
-            minimum: 0.3,
+            // Custom patch (dev branch): paper opacity may reach 0%.
+            minimum: ExperimentalOpacityLevels.MinimumPaper,
             maximum: 1,
             step: 0.05);
         yield return DefineSetting<double>("focus.persistent_paper_opacity",
@@ -387,9 +390,22 @@ public sealed partial class AppController
             value => State.ExperimentalPersistentPaperOpacityLevel = value,
             SettingEffects.Opacity,
             title: Strings.Get("LabsPersistentPaperOpacityLevel"),
-            minimum: 0.3,
+            minimum: ExperimentalOpacityLevels.MinimumPaper,
             maximum: 1,
             step: 0.05);
+        yield return DefineSetting<double>("focus.persistent_paper_text_opacity",
+            () => State.ExperimentalPersistentPaperTextOpacityLevel,
+            value => State.ExperimentalPersistentPaperTextOpacityLevel = value,
+            SettingEffects.Opacity,
+            title: Strings.Get("LabsPersistentTextOpacityLevel"),
+            minimum: ExperimentalOpacityLevels.MinimumPaper,
+            maximum: 1,
+            step: 0.05);
+        yield return DefineSetting<bool>("focus.persistent_paper_opacity_separate",
+            () => State.ExperimentalPersistentPaperOpacitySeparate,
+            value => State.ExperimentalPersistentPaperOpacitySeparate = value,
+            SettingEffects.Opacity,
+            title: Strings.Get("LabsPersistentOpacitySeparate"));
         yield return DefineSetting<double>("focus.capsule_opacity",
             () => State.ExperimentalRestingCapsuleOpacityLevel,
             value => State.ExperimentalRestingCapsuleOpacityLevel = value,
@@ -444,6 +460,19 @@ public sealed partial class AppController
             minimum: 5,
             maximum: 240,
             step: 5);
+        // Custom patch (dev branch): user-configurable reminder presets.
+        yield return DefineSetting<string>("todo.reminder_relative_presets",
+            () => State.ExperimentalTodoReminderRelativePresets,
+            value => State.ExperimentalTodoReminderRelativePresets =
+                TodoReminderPresets.NormalizeRelativeSetting(value),
+            SettingEffects.None,
+            title: Strings.Get("LabsTodoReminderRelativePresets"));
+        yield return DefineSetting<string>("todo.reminder_absolute_presets",
+            () => State.ExperimentalTodoReminderAbsolutePresets,
+            value => State.ExperimentalTodoReminderAbsolutePresets =
+                TodoReminderPresets.NormalizeAbsoluteSetting(value),
+            SettingEffects.None,
+            title: Strings.Get("LabsTodoReminderAbsolutePresets"));
         yield return DefineSetting<bool>("todo.reminder_sound_enabled",
             () => State.ExperimentalTodoReminderSoundEnabled,
             value => State.ExperimentalTodoReminderSoundEnabled = value,

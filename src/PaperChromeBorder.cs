@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 
 namespace PaperTodo;
 
@@ -19,10 +20,23 @@ internal partial class PaperChromeBorder : Border
         new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender,
             (d, _) => ((PaperChromeBorder)d).UpdateSurface(((PaperChromeBorder)d).RenderSize)));
 
+    // Custom patch (dev branch): paper-surface opacity. This paints the background,
+    // border and shadow only; child content keeps its own opacity so text does not fade
+    // together with the paper. 0 is a real value (fully transparent paper).
+    internal static readonly DependencyProperty SurfaceOpacityProperty = DependencyProperty.Register(
+        nameof(SurfaceOpacity), typeof(double), typeof(PaperChromeBorder),
+        new FrameworkPropertyMetadata(
+            1.0,
+            FrameworkPropertyMetadataOptions.AffectsRender,
+            (d, _) => ((PaperChromeBorder)d).OnSurfaceOpacityChanged()));
+
     internal PaperChromeBorder() => AddVisualChild(_surface);
 
     internal double HeaderOpacity => (double)GetValue(HeaderOpacityProperty);
     internal double HeaderExtent { get; private set; }
+    internal double SurfaceOpacity => Math.Clamp((double)GetValue(SurfaceOpacityProperty), 0, 1);
+    private bool _surfaceOpacityPushed;
+    private double _effectBaseOpacity = double.NaN;
 
     protected override int VisualChildrenCount => base.VisualChildrenCount + 1;
     protected override Visual GetVisualChild(int index) =>
@@ -37,9 +51,95 @@ internal partial class PaperChromeBorder : Border
 
     protected override void OnRender(DrawingContext drawingContext)
     {
-        DrawMaterialShadow(drawingContext);
-        if (_surface.Visibility != Visibility.Visible)
-            base.OnRender(drawingContext);
+        var pushed = TryPushSurfaceOpacity(drawingContext);
+        try
+        {
+            DrawMaterialShadow(drawingContext);
+            if (_surface.Visibility != Visibility.Visible)
+                base.OnRender(drawingContext);
+        }
+        finally
+        {
+            PopSurfaceOpacity(drawingContext, pushed);
+        }
+    }
+
+    // Custom patch (dev branch): callers that paint the surface themselves (SkinBorder)
+    // hold one push around their whole render pass; nested base.OnRender calls must not
+    // push a second time.
+    internal bool TryPushSurfaceOpacity(DrawingContext drawingContext)
+    {
+        if (_surfaceOpacityPushed || SurfaceOpacity >= 1)
+        {
+            return false;
+        }
+
+        _surfaceOpacityPushed = true;
+        drawingContext.PushOpacity(SurfaceOpacity);
+        return true;
+    }
+
+    internal void PopSurfaceOpacity(DrawingContext drawingContext, bool pushed)
+    {
+        if (!pushed)
+        {
+            return;
+        }
+
+        drawingContext.Pop();
+        _surfaceOpacityPushed = false;
+    }
+
+    internal void SetSurfaceOpacity(double target, int milliseconds)
+    {
+        target = Math.Clamp(target, 0, 1);
+        if (milliseconds > 0 &&
+            Math.Abs((double)GetAnimationBaseValue(SurfaceOpacityProperty) - target) < 0.001)
+        {
+            return;
+        }
+
+        var from = SurfaceOpacity;
+        BeginAnimation(SurfaceOpacityProperty, null);
+        SetValue(SurfaceOpacityProperty, target);
+        if (milliseconds <= 0 || Math.Abs(from - target) < 0.001)
+        {
+            return;
+        }
+
+        var animation = new DoubleAnimation(
+            from,
+            target,
+            TimeSpan.FromMilliseconds(milliseconds))
+        {
+            EasingFunction = AnimationHelper.QuickEase,
+            FillBehavior = FillBehavior.Stop
+        };
+        BeginAnimation(SurfaceOpacityProperty, animation);
+    }
+
+    private void OnSurfaceOpacityChanged()
+    {
+        ApplySurfaceOpacityToShadow();
+        if (_surface != null)
+        {
+            _surface.Opacity = SurfaceOpacity;
+        }
+    }
+
+    private void ApplySurfaceOpacityToShadow()
+    {
+        if (Effect is not DropShadowEffect shadow || shadow.IsFrozen)
+        {
+            return;
+        }
+
+        if (double.IsNaN(_effectBaseOpacity))
+        {
+            _effectBaseOpacity = shadow.Opacity;
+        }
+
+        shadow.Opacity = _effectBaseOpacity * SurfaceOpacity;
     }
 
     protected override HitTestResult? HitTestCore(PointHitTestParameters parameters)
@@ -55,6 +155,14 @@ internal partial class PaperChromeBorder : Border
     {
         base.OnPropertyChanged(e);
         if (_surface == null) return;
+        if (e.Property == EffectProperty)
+        {
+            if (!ReferenceEquals(e.OldValue, e.NewValue))
+            {
+                _effectBaseOpacity = double.NaN;
+            }
+            ApplySurfaceOpacityToShadow();
+        }
         if (e.Property == BackgroundProperty || e.Property == BorderBrushProperty ||
             e.Property == BorderThicknessProperty || e.Property == CornerRadiusProperty ||
             e.Property == SnapsToDevicePixelsProperty || e.Property == UseLayoutRoundingProperty)
@@ -90,6 +198,7 @@ internal partial class PaperChromeBorder : Border
         }
 
         _surface.Visibility = Visibility.Visible;
+        _surface.Opacity = SurfaceOpacity;
         var surfaceSize = new Size(size.Width, size.Height - inset);
         _surface.Measure(surfaceSize);
         _surface.Arrange(new Rect(new Point(0, inset), surfaceSize));
